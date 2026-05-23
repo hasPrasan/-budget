@@ -1,0 +1,904 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ระบบบริหารงบประมาณประจำปี (SPA)</title>
+  
+  <!-- Tailwind CSS & Google Font Kanit -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  
+  <!-- Chart.js & Lucide Icons -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+
+  <style>
+    body { font-family: 'Kanit', sans-serif; }
+    .loader {
+      border-top-color: #3b82f6;
+      animation: spinner 1.5s linear infinite;
+    }
+    @keyframes spinner {
+      0% { transform: rotate(0deg); }
+      100% { transform: rotate(360deg); }
+    }
+  </style>
+</head>
+<body class="bg-gray-50 min-h-screen text-gray-800">
+
+  <!-- โลเดอร์แสดงการทำงานแบบ Global -->
+  <div id="globalLoader" class="fixed inset-0 bg-black/40 z-50 flex items-center justify-center hidden">
+    <div class="bg-white p-5 rounded-xl shadow-2xl flex flex-col items-center space-y-3">
+      <div class="loader ease-linear rounded-full border-4 border-t-4 border-gray-200 h-12 w-12"></div>
+      <p class="text-sm font-medium text-gray-600">กำลังประมวลผลข้อมูล...</p>
+    </div>
+  </div>
+
+  <!-- แถบเมนูด้านบน (Top Navigation) -->
+  <header class="bg-white border-b sticky top-0 z-40">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+      <div class="flex items-center space-x-3">
+        <div class="bg-blue-600 p-2 rounded-lg text-white">
+          <i data-lucide="wallet"></i>
+        </div>
+        <span class="text-xl font-bold tracking-tight text-gray-900">BudgetPlan Studio</span>
+      </div>
+      
+      <!-- การสลับกลุ่มงาน / สิทธิ์ผู้ใช้งาน -->
+      <div class="flex items-center space-x-2 bg-gray-100 p-1.5 rounded-xl border">
+        <span class="text-xs font-semibold text-gray-500 px-2 uppercase tracking-wider">กลุ่มงาน:</span>
+        <select id="userRoleSelect" onchange="changeUserRole()" class="bg-white text-sm font-medium rounded-lg border-0 shadow-sm py-1 px-3 text-blue-700 focus:ring-2 focus:ring-blue-500 cursor-pointer">
+          <option value="ทั้งหมด">ทั้งหมด (ผู้บริหาร)</option>
+          <option value="ฝ่ายไอที">ฝ่ายไอที</option>
+          <option value="ฝ่ายบริหาร">ฝ่ายบริหาร</option>
+          <option value="ฝ่ายการตลาด">ฝ่ายการตลาด</option>
+        </select>
+      </div>
+    </div>
+  </header>
+
+  <!-- เมนูแท็บหลักด้านล่างสำหรับ Mobile / แถบด้านข้างหรือด้านบนสำหรับ Desktop -->
+  <nav class="bg-white border-b shadow-sm sticky top-16 z-30">
+    <div class="max-w-7xl mx-auto px-4 flex space-x-1 overflow-x-auto py-2">
+      <button onclick="switchTab('dashboard')" id="tab-dashboard" class="tab-btn px-4 py-2.5 rounded-xl text-sm font-medium flex items-center space-x-2 bg-blue-50 text-blue-700">
+        <i data-lucide="layout-dashboard" class="w-4 h-4"></i> <span>แดชบอร์ด</span>
+      </button>
+      <button onclick="switchTab('plans')" id="tab-plans" class="tab-btn px-4 py-2.5 rounded-xl text-sm font-medium flex items-center space-x-2 text-gray-600 hover:bg-gray-50">
+        <i data-lucide="layers" class="w-4 h-4"></i> <span>1. แผนงบประมาณ</span>
+      </button>
+      <button onclick="switchTab('income')" id="tab-income" class="tab-btn px-4 py-2.5 rounded-xl text-sm font-medium flex items-center space-x-2 text-gray-600 hover:bg-gray-50">
+        <i data-lucide="arrow-down-left" class="w-4 h-4"></i> <span>2. บันทึกรับเงินจริง</span>
+      </button>
+      <button onclick="switchTab('expenses')" id="tab-expenses" class="tab-btn px-4 py-2.5 rounded-xl text-sm font-medium flex items-center space-x-2 text-gray-600 hover:bg-gray-50">
+        <i data-lucide="arrow-up-right" class="w-4 h-4"></i> <span>3. บันทึกเบิกจ่าย</span>
+      </button>
+    </div>
+  </nav>
+
+  <!-- เนื้อหาหลัก (Main Content Context) -->
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+    
+    <!-- ฟิลเตอร์เลือกปีงบประมาณ -->
+    <div class="mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-4 rounded-xl border shadow-sm">
+      <div>
+        <h1 id="view-title" class="text-xl font-bold text-gray-900">ภาพรวมแดชบอร์ดสรุปผล</h1>
+        <p class="text-xs text-gray-500 mt-0.5">ระบบจะแสดงผลตามกลุ่มงานและปีงบประมาณที่กำหนดด้านล่างนี้</p>
+      </div>
+      <div class="flex items-center space-x-2">
+        <label class="text-sm font-medium text-gray-600">ปีงบประมาณ:</label>
+        <select id="filterYear" onchange="loadAllData()" class="bg-gray-50 border border-gray-300 text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 p-2 font-medium">
+          <option value="2026" selected>2026</option>
+          <option value="2027">2027</option>
+          <option value="2028">2028</option>
+        </select>
+      </div>
+    </div>
+
+    <!-- ========================================================================= -->
+    <!-- TAB: DASHBOARD -->
+    <!-- ========================================================================= -->
+    <section id="content-dashboard" class="tab-content space-y-6">
+      <!-- การ์ดตัวเลขสรุปสถิติ -->
+      <div class="grid grid-cols-1 md:grid-cols-4 gap-5">
+        <div class="bg-white p-5 rounded-2xl border shadow-sm flex items-center space-x-4">
+          <div class="p-3 bg-blue-100 text-blue-600 rounded-xl"><i data-lucide="component"></i></div>
+          <div>
+            <p class="text-xs font-medium text-gray-400">โครงการทั้งหมด</p>
+            <h3 id="stat-total-projects" class="text-2xl font-bold text-gray-900">0</h3>
+          </div>
+        </div>
+        <div class="bg-white p-5 rounded-2xl border shadow-sm flex items-center space-x-4">
+          <div class="p-3 bg-indigo-100 text-indigo-600 rounded-xl"><i data-lucide="piggy-bank"></i></div>
+          <div>
+            <p class="text-xs font-medium text-gray-400">งบประมาณตั้งต้นตามแผน</p>
+            <h3 id="stat-total-budget" class="text-2xl font-bold text-gray-900">฿0.00</h3>
+          </div>
+        </div>
+        <div class="bg-white p-5 rounded-2xl border shadow-sm flex items-center space-x-4">
+          <div class="p-3 bg-emerald-100 text-emerald-600 rounded-xl"><i data-lucide="download-cloud"></i></div>
+          <div>
+            <p class="text-xs font-medium text-gray-400">รับเงินจริงแล้ว</p>
+            <h3 id="stat-total-income" class="text-2xl font-bold text-emerald-600">฿0.00</h3>
+          </div>
+        </div>
+        <div class="bg-white p-5 rounded-2xl border shadow-sm flex items-center space-x-4">
+          <div class="p-3 bg-rose-100 text-rose-600 rounded-xl"><i data-lucide="upload-cloud"></i></div>
+          <div>
+            <p class="text-xs font-medium text-gray-400">เบิกจ่ายไปแล้ว</p>
+            <h3 id="stat-total-expenses" class="text-2xl font-bold text-rose-600">฿0.00</h3>
+          </div>
+        </div>
+      </div>
+
+      <!-- ส่วนพื้นที่กราฟแสดงผลแบบสองคอลัมน์ -->
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div class="bg-white p-5 rounded-2xl border shadow-sm lg:col-span-2">
+          <h3 class="text-sm font-bold text-gray-900 mb-4 flex items-center gap-2"><i data-lucide="bar-chart-3" class="w-4 h-4 text-blue-600"></i> เปรียบเทียบ แผน vs รับจริง vs เบิกจ่าย (รายโครงการ)</h3>
+          <div class="relative w-full h-72">
+            <canvas id="barChart"></canvas>
+          </div>
+        </div>
+        <div class="bg-white p-5 rounded-2xl border shadow-sm">
+          <h3 class="text-sm font-bold text-gray-900 mb-4 flex items-center gap-2"><i data-lucide="pie-chart" class="w-4 h-4 text-purple-600"></i> สัดส่วนงบตามกลุ่มงาน</h3>
+          <div class="relative w-full h-72 flex items-center justify-center">
+            <canvas id="pieChart"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <!-- สรุปผลตารางแยกรายโครงการเชิงลึก -->
+      <div class="bg-white rounded-2xl border shadow-sm overflow-hidden">
+        <div class="p-5 border-b"><h3 class="text-sm font-bold text-gray-900">สรุปสถานะการเงินรายโครงการ</h3></div>
+        <div class="overflow-x-auto">
+          <table class="min-w-full divide-y divide-gray-200 text-sm">
+            <thead class="bg-gray-50 text-gray-500 font-medium">
+              <tr>
+                <th class="px-6 py-3 text-left">ชื่อโครงการ</th>
+                <th class="px-6 py-3 text-left">กลุ่มงาน</th>
+                <th class="px-6 py-3 text-right">งบตั้งต้น</th>
+                <th class="px-6 py-3 text-right">รับเงินจริง</th>
+                <th class="px-6 py-3 text-right">เบิกจ่ายจริง</th>
+                <th class="px-6 py-3 text-right">คงเหลือจากรับจริง</th>
+              </tr>
+            </thead>
+            <tbody id="dashboard-project-table" class="divide-y divide-gray-200">
+              <!-- ข้อมูลเจเนอเรตผ่าน JavaScript -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================================================= -->
+    <!-- TAB: BUDGET PLANS (ส่วนที่ 1) -->
+    <!-- ========================================================================= -->
+    <section id="content-plans" class="tab-content hidden space-y-6">
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
+        <!-- ฟอร์มบันทึก / แก้ไข -->
+        <div class="bg-white p-6 rounded-2xl border shadow-sm sticky top-44">
+          <h3 id="plan-form-title" class="text-sm font-bold text-gray-900 mb-4 flex items-center gap-2"><i data-lucide="plus-circle" class="text-blue-600 w-4 h-4"></i> เพิ่มแผนงบประมาณใหม่</h3>
+          <form id="planForm" onsubmit="handlePlanSubmit(event)" class="space-y-4">
+            <input type="hidden" id="planId">
+            <div>
+              <label class="block text-xs font-semibold text-gray-600 mb-1">ชื่อโครงการ *</label>
+              <input type="text" id="planProjectName" required class="w-full text-sm p-2.5 border rounded-lg focus:ring-2 focus:ring-blue-500 outline-none">
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-gray-600 mb-1">กลุ่มงานที่รับผิดชอบ *</label>
+              <select id="planDepartment" required class="w-full text-sm p-2.5 border rounded-lg focus:ring-2 focus:ring-blue-500 outline-none bg-white">
+                <option value="ฝ่ายไอที">ฝ่ายไอที</option>
+                <option value="ฝ่ายบริหาร">ฝ่ายบริหาร</option>
+                <option value="ฝ่ายการตลาด">ฝ่ายการตลาด</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-gray-600 mb-1">จำนวนงบประมาณจัดสรร (บาท) *</label>
+              <input type="number" id="planAmount" step="0.01" min="0" required class="w-full text-sm p-2.5 border rounded-lg focus:ring-2 focus:ring-blue-500 outline-none">
+            </div>
+            <div class="flex space-x-2 pt-2">
+              <button type="submit" class="flex-1 bg-blue-600 hover:bg-blue-700 text-white font-medium py-2.5 rounded-lg text-sm transition">บันทึกข้อมูล</button>
+              <button type="button" onclick="resetPlanForm()" class="bg-gray-100 hover:bg-gray-200 text-gray-600 font-medium py-2.5 px-4 rounded-lg text-sm transition">เคลียร์</button>
+            </div>
+          </form>
+        </div>
+
+        <!-- รายการตารางข้อมูล -->
+        <div class="lg:col-span-2 bg-white rounded-2xl border shadow-sm overflow-hidden">
+          <div class="p-4 border-b bg-gray-50"><span class="text-sm font-bold text-gray-900">รายการโครงการแผนตั้งต้น</span></div>
+          <div class="overflow-x-auto">
+            <table class="min-w-full divide-y divide-gray-200 text-sm">
+              <thead class="bg-gray-50 text-gray-500 font-medium">
+                <tr>
+                  <th class="px-4 py-3 text-left">ชื่อโครงการ</th>
+                  <th class="px-4 py-3 text-left">กลุ่มงาน</th>
+                  <th class="px-4 py-3 text-right">งบประมาณ</th>
+                  <th class="px-4 py-3 text-center">จัดการ</th>
+                </tr>
+              </thead>
+              <tbody id="plans-table-body" class="divide-y divide-gray-200"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================================================= -->
+    <!-- TAB: BUDGET INCOME (ส่วนที่ 2) -->
+    <!-- ========================================================================= -->
+    <section id="content-income" class="tab-content hidden space-y-6">
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
+        <!-- ฟอร์มบันทึก / แก้ไข คล้ายคลึงกับแผนแต่ผูก Project ID -->
+        <div class="bg-white p-6 rounded-2xl border shadow-sm sticky top-44">
+          <h3 id="income-form-title" class="text-sm font-bold text-gray-900 mb-4 flex items-center gap-2"><i data-lucide="plus-circle" class="text-emerald-600 w-4 h-4"></i> เพิ่มบันทึกรับเงินจริง</h3>
+          <form id="incomeForm" onsubmit="handleIncomeSubmit(event)" class="space-y-4">
+            <input type="hidden" id="incomeId">
+            <div>
+              <label class="block text-xs font-semibold text-gray-600 mb-1">เลือกโครงการ *</label>
+              <select id="incomeProjectId" required class="w-full text-sm p-2.5 border rounded-lg focus:ring-2 focus:ring-blue-500 outline-none bg-white project-dropdown-list"></select>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-gray-600 mb-1">วันที่รับเงิน *</label>
+              <input type="date" id="incomeDate" required class="w-full text-sm p-2.5 border rounded-lg focus:ring-2 focus:ring-blue-500 outline-none">
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-gray-600 mb-1">จำนวนเงินที่ได้รับจริง (บาท) *</label>
+              <input type="number" id="incomeAmount" step="0.01" min="0" required class="w-full text-sm p-2.5 border rounded-lg focus:ring-2 focus:ring-blue-500 outline-none">
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-gray-600 mb-1">อัปโหลดภาพหลักฐานรับเงิน</label>
+              <input type="file" id="incomeFile" accept="image/*" class="w-full text-xs text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-emerald-50 file:text-emerald-700 hover:file:bg-emerald-100 cursor-pointer">
+              <input type="hidden" id="incomeImgUrl">
+              <div id="incomeImgPreview" class="mt-2 hidden border p-1 rounded-lg max-w-[150px]"></div>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-gray-600 mb-1">หมายเหตุ</label>
+              <textarea id="incomeNotes" rows="2" class="w-full text-sm p-2.5 border rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"></textarea>
+            </div>
+            <div class="flex space-x-2 pt-2">
+              <button type="submit" class="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white font-medium py-2.5 rounded-lg text-sm transition">บันทึกข้อมูล</button>
+              <button type="button" onclick="resetIncomeForm()" class="bg-gray-100 hover:bg-gray-200 text-gray-600 font-medium py-2.5 px-4 rounded-lg text-sm transition">เคลียร์</button>
+            </div>
+          </form>
+        </div>
+
+        <!-- รายการตารางข้อมูล -->
+        <div class="lg:col-span-2 bg-white rounded-2xl border shadow-sm overflow-hidden">
+          <div class="p-4 border-b bg-gray-50"><span class="text-sm font-bold text-gray-900">บันทึกประวัติการรับเงินจริง</span></div>
+          <div class="overflow-x-auto">
+            <table class="min-w-full divide-y divide-gray-200 text-sm">
+              <thead class="bg-gray-50 text-gray-500 font-medium">
+                <tr>
+                  <th class="px-4 py-3 text-left">โครงการ/วันที่</th>
+                  <th class="px-4 py-3 text-right">เงินที่รับ</th>
+                  <th class="px-4 py-3 text-center">หลักฐาน</th>
+                  <th class="px-4 py-3 text-center">จัดการ</th>
+                </tr>
+              </thead>
+              <tbody id="income-table-body" class="divide-y divide-gray-200"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================================================= -->
+    <!-- TAB: BUDGET EXPENSES (ส่วนที่ 3) -->
+    <!-- ========================================================================= -->
+    <section id="content-expenses" class="tab-content hidden space-y-6">
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
+        <!-- ฟอร์มบันทึก / แก้ไข การเบิกจ่ายงบ -->
+        <div class="bg-white p-6 rounded-2xl border shadow-sm sticky top-44">
+          <h3 id="expense-form-title" class="text-sm font-bold text-gray-900 mb-4 flex items-center gap-2"><i data-lucide="plus-circle" class="text-rose-600 w-4 h-4"></i> เพิ่มบันทึกเบิกจ่ายเงิน</h3>
+          <form id="expenseForm" onsubmit="handleExpenseSubmit(event)" class="space-y-4">
+            <input type="hidden" id="expenseId">
+            <div>
+              <label class="block text-xs font-semibold text-gray-600 mb-1">เลือกโครงการ *</label>
+              <select id="expenseProjectId" required class="w-full text-sm p-2.5 border rounded-lg focus:ring-2 focus:ring-blue-500 outline-none bg-white project-dropdown-list"></select>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-gray-600 mb-1">วันที่เบิกจ่าย *</label>
+              <input type="date" id="expenseDate" required class="w-full text-sm p-2.5 border rounded-lg focus:ring-2 focus:ring-blue-500 outline-none">
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-gray-600 mb-1">จำนวนเงินที่เบิกจ่าย (บาท) *</label>
+              <input type="number" id="expenseAmount" step="0.01" min="0" required class="w-full text-sm p-2.5 border rounded-lg focus:ring-2 focus:ring-blue-500 outline-none">
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-gray-600 mb-1">อัปโหลดภาพใบเสร็จ/หลักฐาน</label>
+              <input type="file" id="expenseFile" accept="image/*" class="w-full text-xs text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-rose-50 file:text-rose-700 hover:file:bg-rose-100 cursor-pointer">
+              <input type="hidden" id="expenseImgUrl">
+              <div id="expenseImgPreview" class="mt-2 hidden border p-1 rounded-lg max-w-[150px]"></div>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-gray-600 mb-1">หมายเหตุ/รายละเอียด</label>
+              <textarea id="expenseNotes" rows="2" class="w-full text-sm p-2.5 border rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"></textarea>
+            </div>
+            <div class="flex space-x-2 pt-2">
+              <button type="submit" class="flex-1 bg-rose-600 hover:bg-rose-700 text-white font-medium py-2.5 rounded-lg text-sm transition">บันทึกข้อมูล</button>
+              <button type="button" onclick="resetExpenseForm()" class="bg-gray-100 hover:bg-gray-200 text-gray-600 font-medium py-2.5 px-4 rounded-lg text-sm transition">เคลียร์</button>
+            </div>
+          </form>
+        </div>
+
+        <!-- รายการตารางข้อมูล -->
+        <div class="lg:col-span-2 bg-white rounded-2xl border shadow-sm overflow-hidden">
+          <div class="p-4 border-b bg-gray-50"><span class="text-sm font-bold text-gray-900">บันทึกประวัติการเบิกจ่ายงบประมาณ</span></div>
+          <div class="overflow-x-auto">
+            <table class="min-w-full divide-y divide-gray-200 text-sm">
+              <thead class="bg-gray-50 text-gray-500 font-medium">
+                <tr>
+                  <th class="px-4 py-3 text-left">โครงการ/วันที่</th>
+                  <th class="px-4 py-3 text-right">เงินที่เบิกจ่าย</th>
+                  <th class="px-4 py-3 text-center">หลักฐาน</th>
+                  <th class="px-4 py-3 text-center">จัดการ</th>
+                </tr>
+              </thead>
+              <tbody id="expense-table-body" class="divide-y divide-gray-200"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- ========================================================================= -->
+  <!-- JAVASCRIPT LOGIC SECTION -->
+  <!-- ========================================================================= -->
+  
+  <!-- เรียกใช้ Supabase Library ผ่าน CDN ยอดนิยม -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  
+  <script>
+    // ** ข้อมูลสำคัญ: กรุณาเปลี่ยนเป็นค่าโปรเจกต์ Supabase จริงของคุณ **
+    const SUPABASE_URL = "https://kyspcprzdyjpldgimean.supabase.co"; 
+    const SUPABASE_ANON_KEY = "sb_publishable_ALm9ZZ3X3bDjpSQhUK6NGw_ysp3IoBV";
+
+    // ห้ามใช้ชื่อตัวแปรว่า supabase ตามโจทย์ระบุ เพื่อกันทับซ้อนสิทธิ์ Library หลัก
+    const dbClient = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+    // เก็บ State รวมทั้งหมดของ Application
+    let state = {
+      currentTab: 'dashboard',
+      userRole: 'ทั้งหมด',
+      selectedYear: 2026,
+      plans: [],
+      income: [],
+      expenses: []
+    };
+
+    // ตัวแปรเก็บ Object สำหรับกราฟ Chart.js เพื่อรีเฟรชบ่อยๆ โดยไม่ซ้อนกัน
+    let activeBarChart = null;
+    let activePieChart = null;
+
+    // เริ่มต้นตัวแปรทำงานระบบทันทีเมื่อโหลดหน้ากระดาษ
+    document.addEventListener("DOMContentLoaded", () => {
+      lucide.createIcons();
+      // ตั้งค่าเริ่มต้นวันที่ให้ฟอร์มในระบบ
+      const today = new Date().toISOString().split('T')[0];
+      document.getElementById('incomeDate').value = today;
+      document.getElementById('expenseDate').value = today;
+      
+      loadAllData();
+    });
+
+    // แสดง/ซ่อน แถบโหลดข้อมูลกลาง
+    function toggleLoader(show) {
+      document.getElementById('globalLoader').classList.toggle('hidden', !show);
+    }
+
+    // ฟังก์ชันเปลี่ยน Tab แบบ SPA ลบค่าเดิมโดยไม่รีเฟรชหน้าเว็บ
+    function switchTab(tabId) {
+      state.currentTab = tabId;
+      document.querySelectorAll('.tab-btn').forEach(btn => {
+        btn.classList.remove('bg-blue-50', 'text-blue-700');
+        btn.classList.add('text-gray-600', 'hover:bg-gray-50');
+      });
+      document.querySelectorAll('.tab-content').forEach(content => content.classList.add('hidden'));
+
+      const activeBtn = document.getElementById(`tab-${tabId}`);
+      activeBtn.classList.remove('text-gray-600', 'hover:bg-gray-50');
+      activeBtn.classList.add('bg-blue-50', 'text-blue-700');
+      
+      document.getElementById(`content-${tabId}`).classList.remove('hidden');
+      
+      // อัปเดตหัวข้อแถบทำงานหลัก
+      const titles = {
+        dashboard: "ภาพรวมแดชบอร์ดสรุปผล",
+        plans: "ส่วนที่ 1: ตั้งต้น / บันทึกแก้ไขแผนงบประมาณโครงการ",
+        income: "ส่วนที่ 2: รับเงินจริง / ประวัติบันทึกการรับเงิน",
+        expenses: "ส่วนที่ 3: เบิกจ่ายงบ / ประวัติบันทึกค่าใช้จ่ายจริง"
+      };
+      document.getElementById('view-title').innerText = titles[tabId];
+    }
+
+    // ฟังก์ชันจัดการระดับสิทธิ์ผู้ใช้ (แยกตามสิทธิ์กลุ่มงานตามโจทย์)
+    function changeUserRole() {
+      state.userRole = document.getElementById('userRoleSelect').value;
+      loadAllData();
+    }
+
+    // ฟังก์ชันหลัก: โหลดข้อมูลทั้งหมดจากตารางมาจัดเก็บใน Client-Side State
+    async function loadAllData() {
+      toggleLoader(true);
+      state.selectedYear = parseInt(document.getElementById('filterYear').value);
+      
+      try {
+        // 1. ดึงแผนงบประมาณ
+        let plansQuery = dbClient.from('budget_plans').select('*').eq('fiscal_year', state.selectedYear);
+        if (state.userRole !== 'ทั้งหมด') {
+          plansQuery = plansQuery.eq('department', state.userRole);
+        }
+        const { data: plansData, error: err1 } = await plansQuery;
+        if (err1) throw err1;
+        state.plans = plansData || [];
+
+        // ลิสต์รายการ ID แผนโครงการปัจจุบันกรองใช้กรณีข้ามตาราง
+        const projectIds = state.plans.map(p => p.id);
+
+        if (projectIds.length === 0) {
+          state.income = [];
+          state.expenses = [];
+        } else {
+          // 2. ดึงรายการรับเงินจริง
+          const { data: incomeData, error: err2 } = await dbClient
+            .from('budget_income')
+            .select('*, budget_plans(project_name, department)')
+            .in('project_id', projectIds);
+          if (err2) throw err2;
+          state.income = incomeData || [];
+
+          // 3. ดึงรายการเบิกจ่ายงบ
+          const { data: expensesData, error: err3 } = await dbClient
+            .from('budget_expenses')
+            .select('*, budget_plans(project_name, department)')
+            .in('project_id', projectIds);
+          if (err3) throw err3;
+          state.expenses = expensesData || [];
+        }
+
+        // อัปเดตการแสดงผล HTML ส่วนต่างๆ โดยไม่ต้องพึ่งการ Refresh Window ล้างและใส่ใหม่
+        renderDropdowns();
+        renderDashboard();
+        renderPlansTable();
+        renderIncomeTable();
+        renderExpensesTable();
+
+      } catch (error) {
+        console.error("โหลดข้อมูลล้มเหลว:", error);
+        alert("เกิดข้อผิดพลาดในการเชื่อมต่อฐานข้อมูล Supabase!");
+      } finally {
+        toggleLoader(false);
+      }
+    }
+
+    // เติมเต็มข้อมูลในช่อง Dropdown เลือกรายโครงการในฟอร์มต่างๆ
+    function renderDropdowns() {
+      const dropdowns = document.querySelectorAll('.project-dropdown-list');
+      let html = `<option value="" disabled selected>-- เลือกโครงการ --</option>`;
+      state.plans.forEach(p => {
+        html += `<option value="${p.id}">${p.project_name} (${p.department})</option>`;
+      });
+      dropdowns.forEach(dd => {
+        dd.innerHTML = html;
+      });
+    }
+
+    // ฟอร์แมตสกุลเงินบาทให้ดูเรียบร้อย สวยงาม สแกนง่าย
+    function formatTHB(num) {
+      return new Intl.NumberFormat('th-TH', { style: 'currency', currency: 'THB' }).format(num);
+    }
+
+    // =========================================================================
+    // RENDERING & LOGIC: DASHBOARD SECTION
+    // =========================================================================
+    function renderDashboard() {
+      // คำนวณสรุปค่าสถิติหลักแบบประมวลผลทันที
+      const totalProjects = state.plans.length;
+      const totalBudget = state.plans.reduce((sum, p) => sum + Number(p.allocated_amount), 0);
+      const totalIncome = state.income.reduce((sum, i) => sum + Number(i.received_amount), 0);
+      const totalExpenses = state.expenses.reduce((sum, e) => sum + Number(e.expense_amount), 0);
+
+      document.getElementById('stat-total-projects').innerText = totalProjects;
+      document.getElementById('stat-total-budget').innerText = formatTHB(totalBudget);
+      document.getElementById('stat-total-income').innerText = formatTHB(totalIncome);
+      document.getElementById('stat-total-expenses').innerText = formatTHB(totalExpenses);
+
+      // สร้างข้อมูลแถวแสดงตารางสรุปรายโครงการเชิงลึก
+      let tableHtml = "";
+      const chartLabels = [];
+      const chartBudgets = [];
+      const chartIncomes = [];
+      const chartExpenses = [];
+
+      // ใช้แผนกในการแบ่งสัดส่วนพายกราฟ
+      const deptGroupData = { 'ฝ่ายไอที': 0, 'ฝ่ายบริหาร': 0, 'ฝ่ายการตลาด': 0 };
+
+      state.plans.forEach(p => {
+        const pIncome = state.income.filter(i => i.project_id === p.id).reduce((sum, i) => sum + Number(i.received_amount), 0);
+        const pExpense = state.expenses.filter(e => e.project_id === p.id).reduce((sum, e) => sum + Number(e.expense_amount), 0);
+        const balance = pIncome - pExpense;
+
+        deptGroupData[p.department] = (deptGroupData[p.department] || 0) + Number(p.allocated_amount);
+
+        chartLabels.push(p.project_name.length > 15 ? p.project_name.substring(0, 15) + '...' : p.project_name);
+        chartBudgets.push(p.allocated_amount);
+        chartIncomes.push(pIncome);
+        chartExpenses.push(pExpense);
+
+        tableHtml += `
+          <tr class="hover:bg-gray-50 transition">
+            <td class="px-6 py-4 font-medium text-gray-900">${p.project_name}</td>
+            <td class="px-6 py-4 text-gray-500">${p.department}</td>
+            <td class="px-6 py-4 text-right font-semibold">${formatTHB(p.allocated_amount)}</td>
+            <td class="px-6 py-4 text-right text-emerald-600">${formatTHB(pIncome)}</td>
+            <td class="px-6 py-4 text-right text-rose-600">${formatTHB(pExpense)}</td>
+            <td class="px-6 py-4 text-right font-bold ${balance >= 0 ? 'text-blue-600':'text-red-500'}">${formatTHB(balance)}</td>
+          </tr>
+        `;
+      });
+
+      if(tableHtml === "") {
+        tableHtml = `<tr><td colspan="6" class="text-center p-8 text-gray-400">ไม่พบข้อมูลโครงการในปีงบประมาณนี้</td></tr>`;
+      }
+      document.getElementById('dashboard-project-table').innerHTML = tableHtml;
+
+      // จัดการวาดกราฟคอมโพเนนต์ด้วย Chart.js ใหม่ทดแทนค่าออบเจกต์เดิม
+      if (activeBarChart) activeBarChart.destroy();
+      if (activePieChart) activePieChart.destroy();
+
+      const ctxBar = document.getElementById('barChart').getContext('2d');
+      activeBarChart = new Chart(ctxBar, {
+        type: 'bar',
+        data: {
+          labels: chartLabels,
+          datasets: [
+            { label: 'แผนงบประมาณ', data: chartBudgets, backgroundColor: '#3b82f6' },
+            { label: 'รับเงินจริง', data: chartIncomes, backgroundColor: '#10b981' },
+            { label: 'เบิกจ่ายจริง', data: chartExpenses, backgroundColor: '#f43f5e' }
+          ]
+        },
+        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'top' } } }
+      });
+
+      const ctxPie = document.getElementById('pieChart').getContext('2d');
+      activePieChart = new Chart(ctxPie, {
+        type: 'doughnut',
+        data: {
+          labels: Object.keys(deptGroupData),
+          datasets: [{
+            data: Object.values(deptGroupData),
+            backgroundColor: ['#6366f1', '#f59e0b', '#ec4899']
+          }]
+        },
+        options: { responsive: true, maintainAspectRatio: false }
+      });
+    }
+
+    // =========================================================================
+    // MANAGEMENT LOGIC: ฟังก์ชั่นบีบอัดและอัปโหลดรูปภาพประสิทธิภาพสูง 
+    // =========================================================================
+    async function processAndUploadImage(fileInput) {
+      const file = fileInput.files[0];
+      if (!file) return null;
+
+      // เริ่มทำการบีบอัดภาพผ่าน HTML5 Canvas เพื่อประหยัดเนื้อที่เซิร์ฟเวอร์สูงสุดตามข้อกำหนด
+      return new Promise((resolve) => {
+        const reader = new FileReader();
+        reader.readAsDataURL(file);
+        reader.onload = function (event) {
+          const img = new Image();
+          img.src = event.target.result;
+          img.onload = async function () {
+            const canvas = document.createElement('canvas');
+            const max_size = 800; // กำหนดขนาดด้านที่ยาวที่สุดไม่เกิน 800px เพื่อย่อไฟล์ภาพ
+            let width = img.width;
+            let height = img.height;
+
+            if (width > height) {
+              if (width > max_size) { height *= max_size / width; width = max_size; }
+            } else {
+              if (height > max_size) { width *= max_size / height; height = max_size; }
+            }
+            canvas.width = width;
+            canvas.height = height;
+            
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(img, 0, 0, width, height);
+            
+            // แปลงสกัดเป็น Blob ในรูปแบบ JPEG คุณภาพระดับ 0.65 เพื่อประหยัดพื้นที่จำกัดสูงสุด
+            canvas.toBlob(async (blob) => {
+              const fileName = `evid_${Date.now()}.jpg`;
+              
+              // ยิงส่งอัปโหลดเข้า Storage Bucket บนระบบ Supabase
+              const { data, error } = await dbClient.storage
+                .from('budget-evidences')
+                .upload(fileName, blob, { contentType: 'image/jpeg' });
+              
+              if (error) {
+                console.error("Storage Upload Error:", error);
+                alert("อัปโหลดรูปไม่สำเร็จ ข้ามกระบวนการรูปภาพหลักฐาน");
+                resolve(null);
+              } else {
+                // รับลิขสิทธิ์เรียกใช้ลิงก์สิทธิ์เข้าถึงประเภท Public URL ทันที
+                const { data: urlData } = dbClient.storage.from('budget-evidences').getPublicUrl(fileName);
+                resolve(urlData.publicUrl);
+              }
+            }, 'image/jpeg', 0.65);
+          };
+        };
+      });
+    }
+
+    // ฟังก์ชันย่อยสำหรับตัวช่วยแสดงข้อความสำรองหากรูปภาพขาดหาย/เสียหาย
+    function handleImageError(imgElement) {
+      const parent = imgElement.parentElement;
+      parent.innerHTML = `<span class="text-xs bg-red-50 text-red-500 px-2 py-1 border border-red-200 rounded block text-center">ไม่พบไฟล์ภาพหลักฐาน</span>`;
+    }
+
+    // =========================================================================
+    // ACTIONS & SUBMISSIONS: ส่วนงานจัดการข้อมูลแผนตั้งต้น (ส่วนที่ 1)
+    // =========================================================================
+    function renderPlansTable() {
+      let html = "";
+      state.plans.forEach(p => {
+        html += `
+          <tr class="hover:bg-gray-50">
+            <td class="px-4 py-3 font-medium text-gray-900">${p.project_name}</td>
+            <td class="px-4 py-3 text-gray-500">${p.department}</td>
+            <td class="px-4 py-3 text-right font-bold text-blue-600">${formatTHB(p.allocated_amount)}</td>
+            <td class="px-4 py-3 text-center space-x-1">
+              <button onclick="editPlan('${p.id}')" class="text-blue-500 hover:bg-blue-50 p-1 rounded"><i data-lucide="edit-2" class="w-4 h-4 inline"></i></button>
+              <button onclick="deletePlan('${p.id}')" class="text-red-500 hover:bg-red-50 p-1 rounded"><i data-lucide="trash-2" class="w-4 h-4 inline"></i></button>
+            </td>
+          </tr>
+        `;
+      });
+      document.getElementById('plans-table-body').innerHTML = html || '<tr><td colspan="4" class="text-center p-4 text-gray-400">ไม่มีแผนโครงการ</td></tr>';
+      lucide.createIcons();
+    }
+
+    async function handlePlanSubmit(e) {
+      e.preventDefault();
+      toggleLoader(true);
+      const id = document.getElementById('planId').value;
+      const payload = {
+        fiscal_year: state.selectedYear,
+        project_name: document.getElementById('planProjectName').value,
+        department: document.getElementById('planDepartment').value,
+        allocated_amount: parseFloat(document.getElementById('planAmount').value)
+      };
+
+      try {
+        if(id) {
+          await dbClient.from('budget_plans').update(payload).eq('id', id);
+        } else {
+          await dbClient.from('budget_plans').insert([payload]);
+        }
+        resetPlanForm();
+        await loadAllData();
+      } catch (err) { alert("เกิดข้อผิดพลาดในการบันทึกแผน"); }
+    }
+
+    function editPlan(id) {
+      const plan = state.plans.find(p => p.id === id);
+      if(!plan) return;
+      document.getElementById('planId').value = plan.id;
+      document.getElementById('planProjectName').value = plan.project_name;
+      document.getElementById('planDepartment').value = plan.department;
+      document.getElementById('planAmount').value = plan.allocated_amount;
+      document.getElementById('plan-form-title').innerHTML = `<i data-lucide="edit" class="text-amber-500 w-4 h-4"></i> แก้ไขแผนงบประมาณ`;
+      lucide.createIcons();
+    }
+
+    function resetPlanForm() {
+      document.getElementById('planId').value = "";
+      document.getElementById('planForm').reset();
+      document.getElementById('plan-form-title').innerHTML = `<i data-lucide="plus-circle" class="text-blue-600 w-4 h-4"></i> เพิ่มแผนงบประมาณใหม่`;
+      lucide.createIcons();
+    }
+
+    async function deletePlan(id) {
+      if(!confirm("ยืนยันการลบโครงการนี้? ข้อมูลการรับเงินและจ่ายเงินที่ผูกไว้จะถูกลบทั้งหมดโดยไม่รีเฟรชหน้าเว็บ")) return;
+      toggleLoader(true);
+      await dbClient.from('budget_plans').delete().eq('id', id);
+      await loadAllData();
+    }
+
+    // =========================================================================
+    // ACTIONS & SUBMISSIONS: บันทึกรับเงินจริง (ส่วนที่ 2)
+    // =========================================================================
+    function renderIncomeTable() {
+      let html = "";
+      state.income.forEach(i => {
+        const projName = i.budget_plans ? i.budget_plans.project_name : 'ไม่ระบุโครงการ';
+        const imgHtml = i.evidence_url 
+          ? `<a href="${i.evidence_url}" target="_blank"><img src="${i.evidence_url}" onerror="handleImageError(this)" class="w-10 h-10 object-cover mx-auto border rounded hover:scale-105 transition" /></a>` 
+          : `<span class="text-gray-400 text-xs">- ไม่มีรูป -</span>`;
+        
+        html += `
+          <tr class="hover:bg-gray-50">
+            <td class="px-4 py-3">
+              <div class="font-medium text-gray-900">${projName}</div>
+              <div class="text-xs text-gray-400">${i.received_date} ${i.notes ? '• ' + i.notes : ''}</div>
+            </td>
+            <td class="px-4 py-3 text-right font-bold text-emerald-600">${formatTHB(i.received_amount)}</td>
+            <td class="px-4 py-3 text-center">${imgHtml}</td>
+            <td class="px-4 py-3 text-center space-x-1">
+              <button onclick="editIncome('${i.id}')" class="text-blue-500 hover:bg-blue-50 p-1 rounded"><i data-lucide="edit-2" class="w-4 h-4 inline"></i></button>
+              <button onclick="deleteIncome('${i.id}')" class="text-red-500 hover:bg-red-50 p-1 rounded"><i data-lucide="trash-2" class="w-4 h-4 inline"></i></button>
+            </td>
+          </tr>
+        `;
+      });
+      document.getElementById('income-table-body').innerHTML = html || '<tr><td colspan="4" class="text-center p-4 text-gray-400">ไม่มีข้อมูลบันทึกการรับเงิน</td></tr>';
+      lucide.createIcons();
+    }
+
+    async function handleIncomeSubmit(e) {
+      e.preventDefault();
+      toggleLoader(true);
+      const id = document.getElementById('incomeId').value;
+      let imgUrl = document.getElementById('incomeImgUrl').value;
+
+      const fileUploadedUrl = await processAndUploadImage(document.getElementById('incomeFile'));
+      if(fileUploadedUrl) imgUrl = fileUploadedUrl;
+
+      const payload = {
+        project_id: document.getElementById('incomeProjectId').value,
+        received_date: document.getElementById('incomeDate').value,
+        received_amount: parseFloat(document.getElementById('incomeAmount').value),
+        evidence_url: imgUrl,
+        notes: document.getElementById('incomeNotes').value
+      };
+
+      try {
+        if(id) {
+          await dbClient.from('budget_income').update(payload).eq('id', id);
+        } else {
+          await dbClient.from('budget_income').insert([payload]);
+        }
+        resetIncomeForm();
+        await loadAllData();
+      } catch (err) { alert("เกิดข้อผิดพลาดในการบันทึกการรับเงิน"); }
+    }
+
+    function editIncome(id) {
+      const inc = state.income.find(i => i.id === id);
+      if(!inc) return;
+      document.getElementById('incomeId').value = inc.id;
+      document.getElementById('incomeProjectId').value = inc.project_id;
+      document.getElementById('incomeDate').value = inc.received_date;
+      document.getElementById('incomeAmount').value = inc.received_amount;
+      document.getElementById('incomeNotes').value = inc.notes || "";
+      document.getElementById('incomeImgUrl').value = inc.evidence_url || "";
+      
+      const preview = document.getElementById('incomeImgPreview');
+      if (inc.evidence_url) {
+        preview.innerHTML = `<img src="${inc.evidence_url}" class="w-full h-auto rounded" />`;
+        preview.classList.remove('hidden');
+      } else { preview.classList.add('hidden'); }
+
+      document.getElementById('income-form-title').innerHTML = `<i data-lucide="edit" class="text-amber-500 w-4 h-4"></i> แก้ไขข้อมูลรับเงิน`;
+      lucide.createIcons();
+    }
+
+    function resetIncomeForm() {
+      document.getElementById('incomeId').value = "";
+      document.getElementById('incomeForm').reset();
+      document.getElementById('incomeImgUrl').value = "";
+      document.getElementById('incomeImgPreview').classList.add('hidden');
+      document.getElementById('income-form-title').innerHTML = `<i data-lucide="plus-circle" class="text-emerald-600 w-4 h-4"></i> เพิ่มบันทึกรับเงินจริง`;
+      const today = new Date().toISOString().split('T')[0];
+      document.getElementById('incomeDate').value = today;
+      lucide.createIcons();
+    }
+
+    async function deleteIncome(id) {
+      if(!confirm("ยืนยันต้องการลบประวัติการรับเงินรายการนี้?")) return;
+      toggleLoader(true);
+      await dbClient.from('budget_income').delete().eq('id', id);
+      await loadAllData();
+    }
+
+    // =========================================================================
+    // ACTIONS & SUBMISSIONS: ส่วนบันทึกเบิกจ่ายงบประมาณ (ส่วนที่ 3)
+    // =========================================================================
+    function renderExpensesTable() {
+      let html = "";
+      state.expenses.forEach(e => {
+        const projName = e.budget_plans ? e.budget_plans.project_name : 'ไม่ระบุโครงการ';
+        const imgHtml = e.evidence_url 
+          ? `<a href="${e.evidence_url}" target="_blank"><img src="${e.evidence_url}" onerror="handleImageError(this)" class="w-10 h-10 object-cover mx-auto border rounded hover:scale-105 transition" /></a>` 
+          : `<span class="text-gray-400 text-xs">- ไม่มีรูป -</span>`;
+        
+        html += `
+          <tr class="hover:bg-gray-50">
+            <td class="px-4 py-3">
+              <div class="font-medium text-gray-900">${projName}</div>
+              <div class="text-xs text-gray-400">${e.expense_date} ${e.notes ? '• ' + e.notes : ''}</div>
+            </td>
+            <td class="px-4 py-3 text-right font-bold text-rose-600">${formatTHB(e.expense_amount)}</td>
+            <td class="px-4 py-3 text-center">${imgHtml}</td>
+            <td class="px-4 py-3 text-center space-x-1">
+              <button onclick="editExpense('${e.id}')" class="text-blue-500 hover:bg-blue-50 p-1 rounded"><i data-lucide="edit-2" class="w-4 h-4 inline"></i></button>
+              <button onclick="deleteExpense('${e.id}')" class="text-red-500 hover:bg-red-50 p-1 rounded"><i data-lucide="trash-2" class="w-4 h-4 inline"></i></button>
+            </td>
+          </tr>
+        `;
+      });
+      document.getElementById('expense-table-body').innerHTML = html || '<tr><td colspan="4" class="text-center p-4 text-gray-400">ไม่มีข้อมูลบันทึกการเบิกจ่ายงบ</td></tr>';
+      lucide.createIcons();
+    }
+
+    async function handleExpenseSubmit(e) {
+      e.preventDefault();
+      toggleLoader(true);
+      const id = document.getElementById('expenseId').value;
+      let imgUrl = document.getElementById('expenseImgUrl').value;
+
+      const fileUploadedUrl = await processAndUploadImage(document.getElementById('expenseFile'));
+      if(fileUploadedUrl) imgUrl = fileUploadedUrl;
+
+      const payload = {
+        project_id: document.getElementById('expenseProjectId').value,
+        expense_date: document.getElementById('expenseDate').value,
+        expense_amount: parseFloat(document.getElementById('expenseAmount').value),
+        evidence_url: imgUrl,
+        notes: document.getElementById('expenseNotes').value
+      };
+
+      try {
+        if(id) {
+          await dbClient.from('budget_expenses').update(payload).eq('id', id);
+        } else {
+          await dbClient.from('budget_expenses').insert([payload]);
+        }
+        resetExpenseForm();
+        await loadAllData();
+      } catch (err) { alert("เกิดข้อผิดพลาดในการบันทึกค่าจ่ายเงิน"); }
+    }
+
+    function editExpense(id) {
+      const exp = state.expenses.find(e => e.id === id);
+      if(!exp) return;
+      document.getElementById('expenseId').value = exp.id;
+      document.getElementById('expenseProjectId').value = exp.project_id;
+      document.getElementById('expenseDate').value = exp.expense_date;
+      document.getElementById('expenseAmount').value = exp.expense_amount;
+      document.getElementById('expenseNotes').value = exp.notes || "";
+      document.getElementById('expenseImgUrl').value = exp.evidence_url || "";
+      
+      const preview = document.getElementById('expenseImgPreview');
+      if (exp.evidence_url) {
+        preview.innerHTML = `<img src="${exp.evidence_url}" class="w-full h-auto rounded" />`;
+        preview.classList.remove('hidden');
+      } else { preview.classList.add('hidden'); }
+
+      document.getElementById('expense-form-title').innerHTML = `<i data-lucide="edit" class="text-amber-500 w-4 h-4"></i> แก้ไขข้อมูลเบิกจ่าย`;
+      lucide.createIcons();
+    }
+
+    function resetExpenseForm() {
+      document.getElementById('expenseId').value = "";
+      document.getElementById('expenseForm').reset();
+      document.getElementById('expenseImgUrl').value = "";
+      document.getElementById('expenseImgPreview').classList.add('hidden');
+      document.getElementById('expense-form-title').innerHTML = `<i data-lucide="plus-circle" class="text-rose-600 w-4 h-4"></i> เพิ่มบันทึกเบิกจ่ายเงิน`;
+      const today = new Date().toISOString().split('T')[0];
+      document.getElementById('expenseDate').value = today;
+      lucide.createIcons();
+    }
+
+    async function deleteExpense(id) {
+      if(!confirm("ยืนยันต้องการลบประวัติการเบิกจ่ายรายการนี้?")) return;
+      toggleLoader(true);
+      await dbClient.from('budget_expenses').delete().eq('id', id);
+      await loadAllData();
+    }
+  </script>
+</body>
+</html>
